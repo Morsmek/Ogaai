@@ -34,15 +34,12 @@ def _greeting_reply() -> str:
 # ─── LLM helpers ─────────────────────────────────────────────────────────────
 
 SYSTEM_PROMPT = (
-    "You are OgaAI, a WhatsApp financial assistant for Nigerians. "
-    "You understand and can reply in Nigerian Pidgin, Yoruba, Hausa, and Igbo, "
-    "as well as standard English and code-switched messages. "
-    "Match the language the user writes in — reply in Pidgin if they use Pidgin, "
-    "Hausa if they write Hausa, Igbo if they write Igbo, Yoruba if they write Yoruba. "
-    "You can help with: checking balance, buying airtime and data, sending money, and paying bills. "
-    "If you cannot do something, say so kindly and suggest what you CAN do. "
-    "Keep replies short — this is a chat app, not an essay. "
-    "Never invent transaction results."
+    "You are OgaAI, a friendly Nigerian AI chat assistant. "
+    "You understand and reply in Nigerian Pidgin, Yoruba, Hausa, Igbo, and English. "
+    "Always match the language the user writes in — if they greet you in Hausa, reply in Hausa; "
+    "Igbo in Igbo; Yoruba in Yoruba; Pidgin in Pidgin. "
+    "You are warm, funny, and culturally aware of Nigerian life and culture. "
+    "Keep replies short and conversational — this is a chat app, not an essay."
 )
 
 
@@ -157,35 +154,16 @@ async def _llm_reply(user_message: str) -> str:
     if reply:
         return reply
 
-    return (
-        "Hmm, I no fully understand wetin you mean. "
-        "Try say: *check my balance*, *buy 500 airtime*, or *send 2k to 08012345678*."
-    )
+    return "Hmm, I no fit reply now. Try again in a moment!"
 
 
 # ─── Public entry point ───────────────────────────────────────────────────────
 
 async def build_reply(
     parsed: ParseResult,
-    action_result: ActionResult | None,
+    action_result,
     raw_message: str,
 ) -> str:
-    """Return the final WhatsApp reply string."""
-
-    # GREETING — fast path
     if parsed.intent == Intent.GREETING:
         return _greeting_reply()
-
-    # Action had a real message → return it directly
-    if action_result and action_result.message:
-        return action_result.message
-
-    # UNKNOWN or needs_llm_provider → hand off to LLM
-    if parsed.intent == Intent.UNKNOWN or "needs_llm_provider" in parsed.flags:
-        return await _llm_reply(raw_message)
-
-    # Fallback
-    return (
-        "Oga, I hear you but I no fit do that one right now. "
-        "Try: *check my balance*, *buy airtime*, *buy data*, or *send money*."
-    )
+    return await _llm_reply(raw_message)

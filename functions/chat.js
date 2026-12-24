@@ -44,13 +44,8 @@ function json(data, status = 200) {
 // ─── Intent constants ─────────────────────────────────────────────────────────
 
 const I = {
-  CHECK_BALANCE: 'CHECK_BALANCE',
-  BUY_AIRTIME:   'BUY_AIRTIME',
-  BUY_DATA:      'BUY_DATA',
-  SEND_MONEY:    'SEND_MONEY',
-  PAY_BILL:      'PAY_BILL',
-  GREETING:      'GREETING',
-  UNKNOWN:       'UNKNOWN',
+  GREETING: 'GREETING',
+  UNKNOWN:  'UNKNOWN',
 };
 
 // ─── Normalisation (Pidgin + Yoruba + Hausa + Igbo) ──────────────────────────
@@ -96,25 +91,6 @@ function normalise(text) {
   return t.replace(/\s+/g, ' ').trim();
 }
 
-function extractAmount(text) {
-  const m = text.match(/[\d,]+(?:\.\d+)?/);
-  return m ? parseFloat(m[0].replace(/,/g, '')) : null;
-}
-
-function extractPhone(text) {
-  const m = text.replace(/\s/g, '').match(/(?:0|\+?234)([789]\d{9})/);
-  return m ? '0' + m[1] : null;
-}
-
-function extractNetwork(text) {
-  const map = { mtn:'MTN', airtel:'AIR', air:'AIR', glo:'GLO',
-                '9mobile':'ETI', etisalat:'ETI', '9mob':'ETI' };
-  const lower = text.toLowerCase();
-  for (const [alias, code] of Object.entries(map)) {
-    if (new RegExp(`\\b${alias}\\b`).test(lower)) return code;
-  }
-  return null;
-}
 
 function detectLang(raw) {
   const words = new Set(raw.toLowerCase().split(/\s+/));
@@ -129,16 +105,10 @@ function detectLang(raw) {
   return 'en';
 }
 
-// ─── Pattern matching ─────────────────────────────────────────────────────────
-
-function any(patterns, text) {
-  return patterns.some(p => new RegExp(p, 'i').test(text));
-}
-
 const GREETING_WORDS = [
   // English / Pidgin
   'how far','howfar','hafa','how body','wetin dey','sup','hi','hello','hey',
-  'good morning','good afternoon','good evening','oga','how now',
+  'good morning','good afternoon','good evening','how now',
   // Yoruba
   'bawo ni','ẹ kaaro','ẹ kaasan','ẹ kaale',
   // Hausa
@@ -147,160 +117,31 @@ const GREETING_WORDS = [
   'ndewo','kedu','kedu ka ọ dị',
 ];
 
-const BALANCE_P  = [
-  'check.{0,20}balance', 'balance.{0,20}check',
-  'how much.{0,20}(i|my).{0,10}(get|have|dey)',
-  '(i|my).{0,10}(balance|account)',
-  'wetin.{0,20}dey.{0,20}account',
-  // After normalisation: Hausa "duba kudi" → "check money", Igbo "lelee ego" → "check money"
-  'check.{0,20}(money|account)',
-  // Hausa raw: "nawa kudin na"
-  'nawa.{0,15}kudin?',
-  // Igbo raw: "ego ole"
-  'ego.{0,10}ole',
-];
-const AIRTIME_P  = [
-  '(buy|get|send|recharge).{0,20}airtime', 'airtime.{0,20}(for|of|worth)',
-  'top.{0,5}up', 'load.{0,5}airtime', '(buy|get).{0,10}credit',
-  // Hausa / Igbo (after normalisation "saya"→"buy", "zụta"→"buy")
-  'buy.{0,15}(airtime|lokaci|airtime)',
-];
-const DATA_P     = [
-  '(buy|get|subscribe|sub).{0,20}data', 'data.{0,20}(bundle|plan|sub)',
-  '(get|buy).{0,20}(mb|gb).{0,20}data', 'internet.{0,20}(data|plan|bundle)',
-  // After normalisation "saya data" → "buy data", "zụta data" → "buy data"
-  'buy.{0,15}(data|intanet)',
-];
-const SEND_P     = [
-  '(send|transfer|move).{0,20}(money|naira|NGN|cash|funds)',
-  'send\\s+\\d', 'transfer\\s+\\d',
-  '(give|pay).{0,20}(my|a)\\s+(guy|friend|brother|sister)',
-  '(credit|fund).{0,20}(account|wallet)',
-  // After normalisation "aika da kudi"→"send money", "zipu ego"→"send money": already caught above
-];
-const BILL_P     = [
-  '(pay|settle).{0,20}(bill|light|electricity|water|dstv|gotv)',
-  'san owo', 'recharge.{0,20}(prepaid|meter|nepa|phcn)',
-  'buy.{0,20}(unit|token).{0,20}(light|electricity)',
-  // Hausa: "biya wuta/lissafi" → "pay electricity/bill"
-  'pay.{0,20}(electricity|bill)',
-];
-
 // ─── Parser ───────────────────────────────────────────────────────────────────
 
 function parse(text) {
-  const base = { raw: text, language: detectLang(text), amount: null,
-                 network: null, phone: null, confidence: 0, flags: [] };
-  const norm = normalise(text);
-
-  // Check greetings on raw text so greeting words aren't stripped by normalisation
+  const base = { raw: text, language: detectLang(text), confidence: 0, flags: [] };
   const rawLower = text.toLowerCase().trim();
   if (GREETING_WORDS.some(t => rawLower.includes(t)))
     return { ...base, intent: I.GREETING, confidence: 0.95 };
-
-  if (any(BALANCE_P, norm))
-    return { ...base, intent: I.CHECK_BALANCE, confidence: 0.90 };
-
-  if (any(DATA_P, norm)) {
-    const flags = [], amount = extractAmount(norm),
-          network = extractNetwork(norm) || extractNetwork(text),
-          phone = extractPhone(text);
-    if (!amount)   flags.push('missing_amount');
-    if (!network)  flags.push('missing_network');
-    return { ...base, intent: I.BUY_DATA, amount, network, phone,
-             confidence: flags.length ? 0.60 : 0.85, flags };
-  }
-
-  if (any(AIRTIME_P, norm)) {
-    const flags = [], amount = extractAmount(norm),
-          network = extractNetwork(norm) || extractNetwork(text),
-          phone = extractPhone(text);
-    if (!amount) flags.push('missing_amount');
-    return { ...base, intent: I.BUY_AIRTIME, amount, network, phone,
-             confidence: flags.length ? 0.60 : 0.85, flags };
-  }
-
-  if (any(SEND_P, norm)) {
-    const flags = [], amount = extractAmount(norm), phone = extractPhone(text);
-    if (!amount) flags.push('missing_amount');
-    if (!phone)  flags.push('missing_recipient_phone');
-    return { ...base, intent: I.SEND_MONEY, amount, phone,
-             confidence: flags.length ? 0.55 : 0.80, flags };
-  }
-
-  if (any(BILL_P, norm)) {
-    const flags = [], amount = extractAmount(norm);
-    if (!amount) flags.push('missing_amount');
-    return { ...base, intent: I.PAY_BILL, amount,
-             confidence: flags.length ? 0.55 : 0.80, flags };
-  }
-
-  return { ...base, intent: I.UNKNOWN, flags: ['needs_llm_provider'] };
-}
-
-// ─── Actions ──────────────────────────────────────────────────────────────────
-
-function fmt(n) {
-  return n ? Number(n).toLocaleString('en-NG', { maximumFractionDigits: 0 }) : '0';
-}
-
-async function dispatch(parsed, sessionId) {
-  const { intent, flags, amount, network, phone } = parsed;
-
-  if (intent === I.CHECK_BALANCE)
-    return { ok: true, msg: 'Abeg, your account balance na ₦12,500.00 — demo mode.\nAdd COWRIE_CLIENT_ID in CF Pages env to connect your live account.' };
-
-  if (intent === I.BUY_AIRTIME) {
-    if (flags.includes('missing_amount'))
-      return { ok: false, msg: 'How much airtime you want buy? E.g. *buy me 500 naira airtime*' };
-    const net = network || 'MTN', ph = phone || sessionId;
-    return { ok: true, msg: `[DEMO] ₦${fmt(amount)} ${net} airtime ordered for ${ph}.\nSet COWRIE_CLIENT_ID to go live.` };
-  }
-
-  if (intent === I.BUY_DATA) {
-    if (flags.includes('missing_amount'))
-      return { ok: false, msg: 'How much data you want? E.g. *get me 1000 naira MTN data*' };
-    if (flags.includes('missing_network'))
-      return { ok: false, msg: 'Which network? MTN, Airtel, Glo, or 9mobile?' };
-    const net = network || 'MTN', ph = phone || sessionId;
-    return { ok: true, msg: `[DEMO] ₦${fmt(amount)} ${net} data ordered for ${ph}.\nSet COWRIE_CLIENT_ID to go live.` };
-  }
-
-  if (intent === I.SEND_MONEY) {
-    if (flags.includes('missing_amount'))
-      return { ok: false, msg: 'How much you wan send? E.g. *send 2k to 08012345678*' };
-    if (flags.includes('missing_recipient_phone'))
-      return { ok: false, msg: 'Who you wan send am to? Gimme their phone number.' };
-    return { ok: true, msg: `To confirm: send ₦${fmt(amount)} to ${phone}?\nReply *YES* to confirm or *NO* to cancel.\n_(Bank transfer live in V2)_` };
-  }
-
-  if (intent === I.PAY_BILL)
-    return { ok: false, msg: 'Bill payment dey come for V2, Oga!\nE-go cover: NEPA/PHCN prepaid, DSTV/GOtv, Water bills.' };
-
-  return { ok: false, msg: '' };
+  return { ...base, intent: I.UNKNOWN, flags: ['needs_llm'] };
 }
 
 // ─── Response engine ──────────────────────────────────────────────────────────
 
 const GREETINGS = [
-  'How far, Oga! I be OgaAI — your Pidgin money assistant. Wetin I fit do for you?\n\n• *check my balance*\n• *buy me 500 naira airtime*\n• *get 1000 naira MTN data*\n• *send 2k to 08012345678*',
-  'E don do, my people! OgaAI dey here. How I fit help you today?',
-  'Oya na! Wetin you need? Airtime, data, transfer? I dey for you.',
+  'How far! I be OgaAI. I fit talk with you in Pidgin, Hausa, Igbo, or Yoruba — just chat however you like!',
+  'E don do, my people! OgaAI dey here. Wetin you wan talk about today?',
+  'Oya na! Talk to me in your language — Pidgin, Hausa, Igbo, Yoruba, I sabi all!',
 ];
 let greetIdx = 0;
 
-const SYS = 'You are OgaAI, a financial assistant for Nigerians. You understand Nigerian Pidgin, Yoruba, Hausa, and Igbo. Match the language the user writes in — reply in their language. Keep replies short — this is a chat app. Never invent transaction results.';
+const SYS = 'You are OgaAI, a friendly Nigerian AI chat assistant. You understand and reply in Nigerian Pidgin, Yoruba, Hausa, and Igbo. Always match the language the user writes in. You are warm, funny, and culturally aware of Nigerian life. Keep replies short and conversational.';
 
-async function buildReply(parsed, action, raw, env) {
+async function buildReply(parsed, _action, raw, env) {
   if (parsed.intent === I.GREETING)
     return GREETINGS[greetIdx++ % GREETINGS.length];
-
-  if (action?.msg) return action.msg;
-
-  if (parsed.intent === I.UNKNOWN || parsed.flags.includes('needs_llm_provider'))
-    return await llm(raw, env);
-
-  return 'Oga, I hear you but I no fit do that one right now. Try: *check my balance*, *buy airtime*, or *send money*.';
+  return await llm(raw, env);
 }
 
 // ─── LLM chain ────────────────────────────────────────────────────────────────
