@@ -1,7 +1,7 @@
 """
 OgaAI Intent Parser
 Inspired by LPMatrix/owo — Nigerian NLU intent parser.
-Supports Nigerian Pidgin, Yoruba-inflected English, and code-switched commands.
+Supports Nigerian Pidgin, Yoruba, Hausa, Igbo, and code-switched commands.
 """
 
 import re
@@ -71,6 +71,36 @@ YORUBA_MAP = {
     r"\bmi\b":          "me",
 }
 
+# Hausa keywords → English concept (keep greeting words — matched on raw text before stripping)
+HAUSA_MAP = {
+    r"\bkudin?\b":          "money",   # kudi / kudin (genitive)
+    r"\basusun?\b":         "account",
+    r"\bduba\b":            "check",
+    r"\bsaya\b":            "buy",
+    r"\baika(?: da)?\b":    "send",
+    r"\bcanja\b":           "transfer",
+    r"\bbiya\b":            "pay",
+    r"\blissafi\b":         "bill",
+    r"\bwuta\b":            "electricity",
+    r"\bintanet\b":         "data",
+    r"\blokaci\b":          "airtime",
+}
+
+# Igbo keywords → English concept
+IGBO_MAP = {
+    r"\bego\b":                     "money",
+    r"\basụsụ\b":                   "account",
+    r"\blelee\b":                   "check",
+    r"\bz[uụ]ta\b":                 "buy",
+    r"\bz[iị]p[ua]\b":              "send",   # zipu / zịpu / zịpa
+    r"\bzipu\b":                    "send",   # plain-ascii variant
+    r"\bzigara\b":                  "send",
+    r"\bkw[uụ][oọ]\b":              "pay",
+    r"\b[uụ]gw[oọ]\b":              "bill",
+    r"\b[oọ]k[uụ]\b":               "electricity",
+    r"\bintanet\b":                 "data",
+}
+
 NETWORK_ALIASES = {
     "mtn":      "MTN",
     "airtel":   "AIR",
@@ -82,65 +112,94 @@ NETWORK_ALIASES = {
 }
 
 GREETING_TRIGGERS = {
+    # English / Pidgin
     "how far", "howfar", "hafa", "how body", "wetin dey",
     "sup", "hi", "hello", "hey", "good morning", "good afternoon",
     "good evening", "oga", "how now",
+    # Yoruba
+    "bawo ni", "ẹ kaaro", "ẹ kaasan", "ẹ kaale",
+    # Hausa
+    "sannu", "ina kwana", "ina wuni", "ya kake", "yaya kake",
+    # Igbo
+    "ndewo", "kedu", "kedu ka ọ dị",
 }
 
 BALANCE_TRIGGERS = [
-    r"check.{0,20}balance",
-    r"balance.{0,20}check",
+    # English / Pidgin
+    r"check.{0,20}balance", r"balance.{0,20}check",
     r"how much.{0,20}(i|my).{0,10}(get|have|dey)",
     r"(i|my).{0,10}(balance|account)",
     r"wetin.{0,20}dey.{0,20}account",
+    # After normalisation Hausa "duba kudi/asusun" → "check money/account"
+    # and Igbo "lelee ego" → "check money" — these catch both:
+    r"check.{0,20}(money|account)",
+    # Hausa raw: "nawa kudin na" (how much money I have)
+    r"nawa.{0,15}kudin?",
+    # Igbo raw: "ego ole m nwere"
+    r"ego.{0,10}ole",
 ]
 
 AIRTIME_TRIGGERS = [
+    # English / Pidgin
     r"(buy|get|send|recharge).{0,20}airtime",
     r"airtime.{0,20}(for|of|worth)",
-    r"top.{0,5}up",
-    r"load.{0,5}airtime",
+    r"top.{0,5}up", r"load.{0,5}airtime",
     r"(buy|get).{0,10}credit",
+    # Hausa: "saya airtime" / "saya lokaci"
+    r"saya.{0,15}(airtime|lokaci)",
+    # Igbo: "zụta airtime"
+    r"z[ụu]ta.{0,15}airtime",
 ]
 
 DATA_TRIGGERS = [
+    # English / Pidgin
     r"(buy|get|subscribe|sub).{0,20}data",
     r"data.{0,20}(bundle|plan|sub)",
     r"(get|buy).{0,20}(mb|gb).{0,20}data",
     r"internet.{0,20}(data|plan|bundle)",
+    # Hausa: "saya data" / "saya intanet"
+    r"saya.{0,15}(data|intanet)",
+    # Igbo: "zụta data" / "data internet"
+    r"z[ụu]ta.{0,15}(data|intanet)",
 ]
 
 SEND_TRIGGERS = [
+    # English / Pidgin
     r"(send|transfer|move).{0,20}(money|naira|NGN|cash|funds)",
-    r"send\s+\d",
-    r"transfer\s+\d",
+    r"send\s+\d", r"transfer\s+\d",
     r"(give|pay).{0,20}(my|a)\s+(guy|friend|brother|sister)",
     r"(credit|fund).{0,20}(account|wallet)",
+    # Hausa: "aika da kudi" / "canja kudi"
+    r"(aika|canja).{0,15}kudi",
+    # Igbo: "zipu ego" / "zigara ego"
+    r"(zipu|zigara).{0,15}ego",
 ]
 
 BILL_TRIGGERS = [
+    # English / Pidgin
     r"(pay|settle).{0,20}(bill|light|electricity|water|dstv|gotv|startime)",
     r"san owo",
     r"recharge.{0,20}(prepaid|meter|nepa|phcn)",
     r"buy.{0,20}(unit|token).{0,20}(light|electricity|nepa|phcn)",
+    # Hausa: "biya kudin wuta" / "biya lissafi"
+    r"biya.{0,20}(wuta|lissafi|kudi)",
+    # Igbo: "kwụọ ụgwọ" / "kwụọ ụgwọ ọkụ"
+    r"kw[ụu][oọ].{0,15}([ụu]gw[oọ]|[oọ]k[ụu])",
 ]
 
 
 def _normalise(text: str) -> str:
-    """Apply Pidgin + Yoruba normalisations and return lowercased text."""
+    """Apply Pidgin, Yoruba, Hausa, and Igbo normalisations."""
     t = text.lower().strip()
 
-    # handle "Xk" amount shorthand before general strip (e.g. "2k" → "2000")
+    # "2k" → "2000"
     t = re.sub(r"(\d+)\s*k\b", lambda m: str(int(m.group(1)) * 1000), t)
 
-    for pattern, replacement in YORUBA_MAP.items():
-        t = re.sub(pattern, replacement, t, flags=re.IGNORECASE)
-    for pattern, replacement in PIDGIN_MAP.items():
-        t = re.sub(pattern, replacement, t, flags=re.IGNORECASE)
+    for maps in (YORUBA_MAP, HAUSA_MAP, IGBO_MAP, PIDGIN_MAP):
+        for pattern, replacement in maps.items():
+            t = re.sub(pattern, replacement, t, flags=re.IGNORECASE)
 
-    # collapse multiple spaces
-    t = re.sub(r"\s+", " ", t).strip()
-    return t
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def _extract_amount(text: str) -> Optional[float]:
@@ -171,13 +230,15 @@ def _extract_network(text: str) -> Optional[str]:
 
 
 def _detect_language(raw: str) -> str:
-    pidgin_words = {"abeg", "oya", "wetin", "dey", "e don", "na", "shey", "wahala"}
-    yoruba_words = {"owo", "ina", "san", "gba", "emi", "jẹ", "kí"}
     words = set(raw.lower().split())
-    if words & yoruba_words:
-        return "yo"
-    if words & pidgin_words:
-        return "pcm"  # ISO 639-3 for Nigerian Pidgin
+    if words & {"owo", "ina", "san", "gba", "emi", "jẹ", "kí", "bawo"}:
+        return "yo"   # Yoruba
+    if words & {"kudi", "saya", "duba", "aika", "biya", "sannu", "lissafi", "wuta"}:
+        return "ha"   # Hausa
+    if words & {"ego", "lelee", "zụta", "zipu", "zigara", "kwụọ", "ndewo", "kedu"}:
+        return "ig"   # Igbo
+    if words & {"abeg", "oya", "wetin", "dey", "na", "shey", "wahala"}:
+        return "pcm"  # Nigerian Pidgin
     return "en"
 
 
@@ -194,10 +255,11 @@ def parse(text: str) -> ParseResult:
     """
     result = ParseResult(raw=text, language=_detect_language(text))
     normalised = _normalise(text)
+    raw_lower = text.lower().strip()
     flags: list[str] = []
 
-    # ── GREETING ─────────────────────────────────────────────────────────────
-    if any(t in normalised for t in GREETING_TRIGGERS):
+    # ── GREETING — check raw text so greeting words aren't stripped first ─────
+    if any(t in raw_lower for t in GREETING_TRIGGERS):
         result.intent = Intent.GREETING
         result.confidence = 0.95
         return result

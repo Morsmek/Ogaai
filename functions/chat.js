@@ -53,18 +53,41 @@ const I = {
   UNKNOWN:       'UNKNOWN',
 };
 
-// ─── Normalisation (Pidgin + basic Yoruba) ────────────────────────────────────
+// ─── Normalisation (Pidgin + Yoruba + Hausa + Igbo) ──────────────────────────
 
 function normalise(text) {
   let t = text.toLowerCase().trim();
   // "2k" → "2000"
   t = t.replace(/(\d+)\s*k\b/g, (_, n) => String(parseInt(n, 10) * 1000));
   // Yoruba
-  t = t.replace(/\bsan owo\b/gi,   'pay')
-       .replace(/\bowo\b/gi,        'money')
-       .replace(/\bina\b/gi,        'electricity')
-       .replace(/\bomi\b/gi,        'water')
-       .replace(/j[eẹ] k[ií] n\b/gi, 'let me');
+  t = t.replace(/\bsan owo\b/gi,       'pay')
+       .replace(/\bowo\b/gi,            'money')
+       .replace(/\bina\b/gi,            'electricity')
+       .replace(/\bomi\b/gi,            'water')
+       .replace(/j[eẹ] k[ií] n\b/gi,   'let me');
+  // Hausa
+  t = t.replace(/\bkudin?\b/gi,        'money')   // kudi / kudin (genitive)
+       .replace(/\basusun?\b/gi,        'account')
+       .replace(/\bduba\b/gi,           'check')
+       .replace(/\bsaya\b/gi,           'buy')
+       .replace(/\baika(?: da)?\b/gi,   'send')
+       .replace(/\bcanja\b/gi,          'transfer')
+       .replace(/\bbiya\b/gi,           'pay')
+       .replace(/\blissafi\b/gi,        'bill')
+       .replace(/\bwuta\b/gi,           'electricity')
+       .replace(/\bintanet\b/gi,        'data')
+       .replace(/\blokaci\b/gi,         'airtime');
+  // Igbo
+  t = t.replace(/\bego\b/gi,           'money')
+       .replace(/\basa[sṣ]u\b/gi,      'account')
+       .replace(/\blelee\b/gi,          'check')
+       .replace(/\bz[uụ]ta\b/gi,       'buy')
+       .replace(/\bz[iị]p[ua]\b/gi,    'send')
+       .replace(/\bzipu\b/gi,           'send')
+       .replace(/\bzigara\b/gi,         'send')
+       .replace(/\bkw[uụ][oọ]\b/gi,    'pay')
+       .replace(/\b[uụ]gw[oọ]\b/gi,    'bill')
+       .replace(/\b[oọ]k[uụ]\b/gi,     'electricity');
   // Pidgin
   t = t.replace(/\babeg\b/gi, '')
        .replace(/\boya\b/gi,  '')
@@ -95,9 +118,13 @@ function extractNetwork(text) {
 
 function detectLang(raw) {
   const words = new Set(raw.toLowerCase().split(/\s+/));
-  const yoruba = ['owo','ina','san','gba','emi','jẹ','kí'];
+  const yoruba = ['owo','ina','san','gba','emi','jẹ','kí','bawo'];
+  const hausa  = ['kudi','saya','duba','aika','biya','sannu','lissafi','wuta'];
+  const igbo   = ['ego','lelee','zụta','zipu','zigara','kwụọ','ndewo','kedu'];
   const pidgin = ['abeg','oya','wetin','dey','na','shey','wahala'];
   if (yoruba.some(w => words.has(w))) return 'yo';
+  if (hausa.some(w  => words.has(w))) return 'ha';
+  if (igbo.some(w   => words.has(w))) return 'ig';
   if (pidgin.some(w => words.has(w))) return 'pcm';
   return 'en';
 }
@@ -108,24 +135,56 @@ function any(patterns, text) {
   return patterns.some(p => new RegExp(p, 'i').test(text));
 }
 
-const GREETING_WORDS = new Set([
+const GREETING_WORDS = [
+  // English / Pidgin
   'how far','howfar','hafa','how body','wetin dey','sup','hi','hello','hey',
   'good morning','good afternoon','good evening','oga','how now',
-]);
+  // Yoruba
+  'bawo ni','ẹ kaaro','ẹ kaasan','ẹ kaale',
+  // Hausa
+  'sannu','ina kwana','ina wuni','ya kake','yaya kake',
+  // Igbo
+  'ndewo','kedu','kedu ka ọ dị',
+];
 
-const BALANCE_P  = ['check.{0,20}balance','balance.{0,20}check',
-                    'how much.{0,20}(i|my).{0,10}(get|have|dey)',
-                    '(i|my).{0,10}(balance|account)'];
-const AIRTIME_P  = ['(buy|get|send|recharge).{0,20}airtime','airtime.{0,20}(for|of|worth)',
-                    'top.{0,5}up','load.{0,5}airtime','(buy|get).{0,10}credit'];
-const DATA_P     = ['(buy|get|subscribe|sub).{0,20}data','data.{0,20}(bundle|plan|sub)',
-                    '(get|buy).{0,20}(mb|gb).{0,20}data','internet.{0,20}(data|plan|bundle)'];
-const SEND_P     = ['(send|transfer|move).{0,20}(money|naira|NGN|cash|funds)',
-                    'send\\s+\\d','transfer\\s+\\d',
-                    '(give|pay).{0,20}(my|a)\\s+(guy|friend|brother|sister)'];
-const BILL_P     = ['(pay|settle).{0,20}(bill|light|electricity|water|dstv|gotv)',
-                    'san owo','recharge.{0,20}(prepaid|meter|nepa|phcn)',
-                    'buy.{0,20}(unit|token).{0,20}(light|electricity)'];
+const BALANCE_P  = [
+  'check.{0,20}balance', 'balance.{0,20}check',
+  'how much.{0,20}(i|my).{0,10}(get|have|dey)',
+  '(i|my).{0,10}(balance|account)',
+  'wetin.{0,20}dey.{0,20}account',
+  // After normalisation: Hausa "duba kudi" → "check money", Igbo "lelee ego" → "check money"
+  'check.{0,20}(money|account)',
+  // Hausa raw: "nawa kudin na"
+  'nawa.{0,15}kudin?',
+  // Igbo raw: "ego ole"
+  'ego.{0,10}ole',
+];
+const AIRTIME_P  = [
+  '(buy|get|send|recharge).{0,20}airtime', 'airtime.{0,20}(for|of|worth)',
+  'top.{0,5}up', 'load.{0,5}airtime', '(buy|get).{0,10}credit',
+  // Hausa / Igbo (after normalisation "saya"→"buy", "zụta"→"buy")
+  'buy.{0,15}(airtime|lokaci|airtime)',
+];
+const DATA_P     = [
+  '(buy|get|subscribe|sub).{0,20}data', 'data.{0,20}(bundle|plan|sub)',
+  '(get|buy).{0,20}(mb|gb).{0,20}data', 'internet.{0,20}(data|plan|bundle)',
+  // After normalisation "saya data" → "buy data", "zụta data" → "buy data"
+  'buy.{0,15}(data|intanet)',
+];
+const SEND_P     = [
+  '(send|transfer|move).{0,20}(money|naira|NGN|cash|funds)',
+  'send\\s+\\d', 'transfer\\s+\\d',
+  '(give|pay).{0,20}(my|a)\\s+(guy|friend|brother|sister)',
+  '(credit|fund).{0,20}(account|wallet)',
+  // After normalisation "aika da kudi"→"send money", "zipu ego"→"send money": already caught above
+];
+const BILL_P     = [
+  '(pay|settle).{0,20}(bill|light|electricity|water|dstv|gotv)',
+  'san owo', 'recharge.{0,20}(prepaid|meter|nepa|phcn)',
+  'buy.{0,20}(unit|token).{0,20}(light|electricity)',
+  // Hausa: "biya wuta/lissafi" → "pay electricity/bill"
+  'pay.{0,20}(electricity|bill)',
+];
 
 // ─── Parser ───────────────────────────────────────────────────────────────────
 
@@ -134,7 +193,9 @@ function parse(text) {
                  network: null, phone: null, confidence: 0, flags: [] };
   const norm = normalise(text);
 
-  if ([...GREETING_WORDS].some(t => norm.includes(t)))
+  // Check greetings on raw text so greeting words aren't stripped by normalisation
+  const rawLower = text.toLowerCase().trim();
+  if (GREETING_WORDS.some(t => rawLower.includes(t)))
     return { ...base, intent: I.GREETING, confidence: 0.95 };
 
   if (any(BALANCE_P, norm))
@@ -228,7 +289,7 @@ const GREETINGS = [
 ];
 let greetIdx = 0;
 
-const SYS = 'You are OgaAI, a financial assistant for Nigerians. Reply in warm Nigerian Pidgin unless the user writes formal English. Keep replies short — this is a chat app. Never invent transaction results.';
+const SYS = 'You are OgaAI, a financial assistant for Nigerians. You understand Nigerian Pidgin, Yoruba, Hausa, and Igbo. Match the language the user writes in — reply in their language. Keep replies short — this is a chat app. Never invent transaction results.';
 
 async function buildReply(parsed, action, raw, env) {
   if (parsed.intent === I.GREETING)
